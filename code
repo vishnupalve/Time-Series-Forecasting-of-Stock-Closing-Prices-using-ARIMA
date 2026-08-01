@@ -1,0 +1,87 @@
+!pip install yfinance statsmodels
+import yfinance as yf
+import pandas as pd
+
+ticker= "BHEL.NS"
+df = yf.download(ticker, period="3y", interval="1d")
+df = df[["Close"]].dropna()
+df.to_csv("stock_data.csv")
+print(df.head())
+print(df.shape)
+
+  df.columns = df.columns.get_level_values(0)
+print(df.head())
+
+  import matplotlib.pyplot as plt
+
+df["Close"].plot(figsize=(12,5), title="BHEL Closing Price")
+plt.show()
+
+rolling_mean = df["Close"].rolling(window=30).mean()
+rolling_std = df["Close"].rolling(window=30).std()
+
+plt.figure(figsize=(12,5))
+plt.plot(df["Close"], label="Original")
+plt.plot(rolling_mean, label="30-day Rolling Mean")
+plt.plot(rolling_std, label="30-day Rolling Std")
+plt.legend()
+plt.show()
+
+from statsmodels.tsa.stattools import adfuller
+
+result = adfuller(df["Close"])
+print("ADF Statistic:", result[0])
+print("p-value:", result[1])
+
+diff = df["Close"].diff().dropna()
+
+diff.plot(figsize=(12,3), title="First Difference of BHEL Closing Price")
+plt.show()
+
+result2 = adfuller(diff)
+print("ADF Statistic:", result2[0])
+print("p-value:", result2[1])
+
+from statsmodels.tsa.arima.model import ARIMA
+
+results = []
+
+for p in range(0, 4):
+    for q in range(0, 3):
+        try:
+            model = ARIMA(df["Close"], order=(p, 1, q)).fit()
+            results.append((p, 1, q, model.aic, model.bic))
+            print(f"ARIMA({p},1,{q}) -> AIC: {model.aic:.2f}, BIC: {model.bic:.2f}")
+        except:
+            print(f"ARIMA({p},1,{q}) -> failed to converge, skipping")
+
+  final_model = ARIMA(df["Close"], order=(1,1,0)).fit()
+print(final_model.summary())
+
+  residuals = final_model.resid
+residuals.plot(figsize=(12,3), title="Residuals of ARIMA(1,1,0)")
+plt.show()
+
+  train = df["Close"][:-30]
+test = df["Close"][-30:]
+
+model = ARIMA(train, order=(1,1,0)).fit()
+forecast = model.forecast(steps=30)
+
+plt.figure(figsize=(12,5))
+plt.plot(train[-90:], label="Train (last 90 days)")
+plt.plot(test, label="Actual")
+plt.plot(test.index, forecast, label="Forecast", linestyle="--")
+plt.legend()
+plt.title("30-Day Forecast vs Actual — BHEL")
+plt.show()
+
+  import numpy as np
+
+rmse = np.sqrt(np.mean((test.values - forecast.values)**2))
+mae = np.mean(np.abs(test.values - forecast.values))
+print("RMSE:", rmse)
+print("MAE:", mae)
+
+naive_rmse = np.sqrt(np.mean((test.values - train.values[-1])**2))
+print("Naive baseline RMSE:", naive_rmse)
